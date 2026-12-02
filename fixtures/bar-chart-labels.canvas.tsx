@@ -6,7 +6,10 @@ export default function BarChartLabels() {
       <H1>Bar chart labels</H1>
       <BarChart
         categories={["Короткая", "Подпись средней длины", "Жалобы 230-ФЗ"]}
-        series={[{ name: "Одинаковые значения", data: [7.1, 7.1, 7.1], tone: "danger" }]}
+        series={[
+          { name: "Основная тема", data: [7.1, 7.1, 7.1], tone: "danger" },
+          { name: "Вторая тема", data: [3.2, 3.2, 3.2], tone: "info" },
+        ]}
         height={270}
         valueSuffix="%"
         showValues={false}

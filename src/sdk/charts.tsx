@@ -74,6 +74,7 @@ export function BarChart({
   style?: CSSProperties;
 }) {
   const theme = useHostTheme();
+  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const isStacked = stacked || normalized;
   const labelsOn =
     showValues ??
@@ -90,10 +91,18 @@ export function BarChart({
   const span = max - min;
 
   const percent = (value: number) => `${Math.max(0, Math.min(100, ((value - min) / span) * 100))}%`;
+  const hoveredTotal =
+    hoveredIndex === null
+      ? 1
+      : series.reduce((sum, item) => sum + (item.data[hoveredIndex] ?? 0), 0) || 1;
 
   return (
-    <div data-chart="bar" style={{ display: "flex", flexDirection: "column", gap: 8, ...style }}>
+    <div
+      data-chart="bar"
+      style={{ position: "relative", display: "flex", flexDirection: "column", gap: 8, ...style }}
+    >
       <div
+        onPointerLeave={() => setHoveredIndex(null)}
         style={{
           minHeight: horizontal ? height : undefined,
           height: horizontal ? undefined : height,
@@ -169,6 +178,8 @@ export function BarChart({
                       key={item.name}
                       data-bar=""
                       title={`${item.name}: ${formatValue(value, valuePrefix, valueSuffix)}`}
+                      onPointerEnter={() => setHoveredIndex(categoryIndex)}
+                      onPointerMove={() => setHoveredIndex(categoryIndex)}
                       style={{
                         background: color,
                         height: horizontal ? "100%" : percent(value),
@@ -231,6 +242,71 @@ export function BarChart({
           );
         })}
       </div>
+      {hoveredIndex !== null ? (
+        <div
+          data-chart-tooltip=""
+          role="tooltip"
+          style={{
+            position: "absolute",
+            zIndex: 1,
+            top: horizontal
+              ? `${((hoveredIndex + 0.5) / Math.max(1, categories.length)) * 100}%`
+              : 8,
+            left: horizontal
+              ? "45%"
+              : `${((hoveredIndex + 0.5) / Math.max(1, categories.length)) * 100}%`,
+            transform: horizontal
+              ? "translateY(-50%)"
+              : hoveredIndex >= categories.length / 2
+                ? "translateX(-100%)"
+                : undefined,
+            minWidth: 190,
+            maxWidth: 280,
+            boxSizing: "border-box",
+            padding: "10px 12px",
+            border: `1px solid ${theme.stroke.primary}`,
+            borderRadius: 8,
+            background: theme.bg.elevated,
+            color: theme.text.primary,
+            fontFamily: fontStack,
+            fontSize: 12,
+            lineHeight: "18px",
+            pointerEvents: "none",
+          }}
+        >
+          <div style={{ fontWeight: 590, marginBottom: 4 }}>{categories[hoveredIndex]}</div>
+          {series.map((item, seriesIndex) => (
+            <div
+              key={item.name}
+              style={{
+                display: "grid",
+                gridTemplateColumns: "10px minmax(0, 1fr) auto",
+                alignItems: "center",
+                gap: 7,
+              }}
+            >
+              <span
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: "50%",
+                  background: seriesColor(series, seriesIndex, hoveredIndex),
+                }}
+              />
+              <span style={{ color: theme.text.secondary }}>{item.name}</span>
+              <span style={{ fontWeight: 590, fontVariantNumeric: "tabular-nums" }}>
+                {formatValue(
+                  normalized
+                    ? ((item.data[hoveredIndex] ?? 0) / hoveredTotal) * 100
+                    : item.data[hoveredIndex] ?? 0,
+                  normalized ? "" : valuePrefix,
+                  normalized ? "%" : valueSuffix,
+                )}
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : null}
       {series.length > 1 ? <Legend series={series} /> : null}
     </div>
   );
