@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { useHostTheme } from "./hooks";
 import { chartColorSequence, fontStack, toneColor, type ChartTone } from "./tokens";
 
@@ -18,12 +18,28 @@ function seriesColor(series: Series[], seriesIndex: number, categoryIndex: numbe
 }
 
 function domain(values: number[], beginAtZero: boolean, yMin?: number, yMax?: number): [number, number] {
-  const dataMin = Math.min(...values, 0);
-  const dataMax = Math.max(...values, 0);
+  const finite = values.filter(Number.isFinite);
+  const dataMin = finite.length > 0 ? Math.min(...finite) : 0;
+  const dataMax = finite.length > 0 ? Math.max(...finite) : 0;
   const min = yMin ?? (beginAtZero ? Math.min(0, dataMin) : dataMin);
   const max = yMax ?? dataMax;
-  if (min === max) return [min, min + 1];
+  if (min >= max) return [min, min + 1];
   return [min, max];
+}
+
+function axisTicks(min: number, max: number, target = 5): number[] {
+  const rough = (max - min) / Math.max(1, target - 1);
+  const magnitude = 10 ** Math.floor(Math.log10(rough));
+  const residual = rough / magnitude;
+  const multiple = residual <= 1 ? 1 : residual <= 2 ? 2 : residual <= 5 ? 5 : 10;
+  const step = multiple * magnitude;
+  const first = Math.ceil(min / step) * step;
+  const ticks: number[] = [];
+  for (let value = first; value <= max + step * 1e-9; value += step) {
+    ticks.push(Math.abs(value) < step * 1e-9 ? 0 : Math.round(value * 1e10) / 1e10);
+  }
+  if (ticks.length < 2) return [min, max];
+  return ticks;
 }
 
 export function BarChart({
@@ -246,6 +262,7 @@ export function LineChart({
   valueSuffix = "",
   valuePrefix = "",
   showValues = false,
+  showHoverGuide = true,
   beginAtZero = true,
   yMin,
   yMax,
@@ -267,8 +284,9 @@ export function LineChart({
   style?: CSSProperties;
 }) {
   const theme = useHostTheme();
+  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const width = 640;
-  const pad = { top: 16, right: 16, bottom: 28, left: 36 };
+  const pad = { top: 16, right: 18, bottom: 28, left: 58 };
   const innerW = width - pad.left - pad.right;
   const innerH = height - pad.top - pad.bottom;
   const values = series.flatMap((item) => item.data);
@@ -281,10 +299,68 @@ export function LineChart({
   const xAt = (index: number) =>
     pad.left + (categories.length <= 1 ? innerW / 2 : (index / (categories.length - 1)) * innerW);
   const yAt = (value: number) => pad.top + ((max - value) / (max - min)) * innerH;
+  const ticks = axisTicks(min, max);
+  const hoverX = hoveredIndex === null ? null : xAt(hoveredIndex);
 
   return (
-    <div data-chart="line" style={style}>
-      <svg viewBox={`0 0 ${width} ${height}`} width="100%" height={height} role="img">
+    <div data-chart="line" style={{ position: "relative", ...style }}>
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        preserveAspectRatio="none"
+        width="100%"
+        height={height}
+        role="img"
+        style={{ display: "block" }}
+        onPointerLeave={() => setHoveredIndex(null)}
+      >
+        {ticks.map((tick) => (
+          <g key={tick} data-y-tick={formatValue(tick, valuePrefix, valueSuffix)}>
+            <line
+              x1={pad.left}
+              x2={width - pad.right}
+              y1={yAt(tick)}
+              y2={yAt(tick)}
+              stroke={theme.stroke.tertiary}
+              strokeWidth="1"
+            />
+            <text
+              x={pad.left - 10}
+              y={yAt(tick)}
+              textAnchor="end"
+              dominantBaseline="middle"
+              fill={theme.text.tertiary}
+              fontSize="11"
+              fontFamily={fontStack}
+            >
+              {formatValue(tick, valuePrefix, valueSuffix)}
+            </text>
+          </g>
+        ))}
+        {referenceLines?.map((line, index) => (
+          <g key={`${line.value}-${index}`} data-reference-line={line.label ?? line.value}>
+            <line
+              x1={pad.left}
+              x2={width - pad.right}
+              y1={yAt(line.value)}
+              y2={yAt(line.value)}
+              stroke={line.tone ? toneColor[line.tone] : theme.text.tertiary}
+              strokeWidth="1.5"
+              strokeDasharray="5 4"
+            />
+            {line.label ? (
+              <text
+                x={width - pad.right}
+                y={yAt(line.value) - 5}
+                textAnchor="end"
+                fill={line.tone ? toneColor[line.tone] : theme.text.secondary}
+                fontSize="11"
+                fontFamily={fontStack}
+              >
+                {line.label}
+              </text>
+            ) : null}
+          </g>
+        ))}
         {series.map((item, seriesIndex) => {
           const color = seriesColor(series, seriesIndex, 0);
           const points = item.data.map((value, index) => `${xAt(index)},${yAt(value)}`).join(" ");
@@ -295,7 +371,13 @@ export function LineChart({
               <polyline points={points} fill="none" stroke={color} strokeWidth="2" />
               {item.data.map((value, index) => (
                 <g key={index}>
-                  <circle cx={xAt(index)} cy={yAt(value)} r="3" fill={color} />
+                  <circle
+                    data-line-point={`${seriesIndex}-${index}`}
+                    cx={xAt(index)}
+                    cy={yAt(value)}
+                    r={hoveredIndex === index ? 4.5 : 3}
+                    fill={color}
+                  />
                   {showValues ? (
                     <text
                       x={xAt(index)}
@@ -313,9 +395,21 @@ export function LineChart({
             </g>
           );
         })}
+        {hoverX !== null && showHoverGuide ? (
+          <line
+            data-hover-guide=""
+            x1={hoverX}
+            x2={hoverX}
+            y1={pad.top}
+            y2={pad.top + innerH}
+            stroke={theme.accent.primary}
+            strokeWidth="1.5"
+            strokeDasharray="5 4"
+          />
+        ) : null}
         {categories.map((category, index) => (
           <text
-            key={category}
+            key={`${category}-${index}`}
             x={xAt(index)}
             y={height - 8}
             textAnchor="middle"
@@ -326,7 +420,75 @@ export function LineChart({
             {category}
           </text>
         ))}
+        {categories.map((category, index) => {
+          const previous = index === 0 ? pad.left : (xAt(index - 1) + xAt(index)) / 2;
+          const next = index === categories.length - 1 ? width - pad.right : (xAt(index) + xAt(index + 1)) / 2;
+          return (
+            <rect
+              key={`hover-${category}-${index}`}
+              data-hover-column={index}
+              x={previous}
+              y={pad.top}
+              width={Math.max(0, next - previous)}
+              height={innerH}
+              fill="transparent"
+              onPointerEnter={() => setHoveredIndex(index)}
+              onPointerMove={() => setHoveredIndex(index)}
+            />
+          );
+        })}
       </svg>
+      {hoveredIndex !== null ? (
+        <div
+          data-chart-tooltip=""
+          role="tooltip"
+          style={{
+            position: "absolute",
+            zIndex: 1,
+            top: 8,
+            left: `${(xAt(hoveredIndex) / width) * 100}%`,
+            transform: hoveredIndex >= categories.length / 2 ? "translateX(-100%)" : undefined,
+            minWidth: 190,
+            maxWidth: 280,
+            boxSizing: "border-box",
+            padding: "10px 12px",
+            border: `1px solid ${theme.stroke.primary}`,
+            borderRadius: 8,
+            background: theme.bg.elevated,
+            color: theme.text.primary,
+            fontFamily: fontStack,
+            fontSize: 12,
+            lineHeight: "18px",
+            pointerEvents: "none",
+          }}
+        >
+          <div style={{ fontWeight: 590, marginBottom: 4 }}>{categories[hoveredIndex]}</div>
+          {series.map((item, seriesIndex) => (
+            <div
+              key={item.name}
+              style={{
+                display: "grid",
+                gridTemplateColumns: "10px minmax(0, 1fr) auto",
+                alignItems: "center",
+                gap: 7,
+              }}
+            >
+              <span
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: "50%",
+                  background: seriesColor(series, seriesIndex, 0),
+                }}
+              />
+              <span style={{ color: theme.text.secondary }}>{item.name}</span>
+              <span style={{ fontWeight: 590, fontVariantNumeric: "tabular-nums" }}>
+                {formatValue(item.data[hoveredIndex] ?? 0, valuePrefix, valueSuffix)}
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : null}
       {series.length > 1 ? <Legend series={series} /> : null}
     </div>
   );
