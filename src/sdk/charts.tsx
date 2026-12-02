@@ -78,6 +78,8 @@ export function BarChart({
   const labelsOn =
     showValues ??
     (!isStacked && series.length === 1 && categories.length <= 8);
+  const verticalLabelHeight = labelsOn ? 50 : 34;
+  const verticalPlotHeight = Math.max(1, height - verticalLabelHeight - 6);
   const flat = categories.flatMap((_, index) => series.map((item) => item.data[index] ?? 0));
   const [min, max] = domain(
     [...flat, ...(referenceLines?.map((line) => line.value) ?? [])],
@@ -93,10 +95,11 @@ export function BarChart({
     <div data-chart="bar" style={{ display: "flex", flexDirection: "column", gap: 8, ...style }}>
       <div
         style={{
-          minHeight: height,
+          minHeight: horizontal ? height : undefined,
+          height: horizontal ? undefined : height,
           display: "flex",
           flexDirection: horizontal ? "column" : "row",
-          alignItems: horizontal ? "stretch" : "flex-end",
+          alignItems: "stretch",
           gap: horizontal ? 10 : 8,
           justifyContent: horizontal ? "space-evenly" : "flex-start",
         }}
@@ -115,7 +118,14 @@ export function BarChart({
                       columnGap: 10,
                       alignItems: "center",
                     }
-                  : { flex: "1 1 0", minWidth: 0, display: "flex", flexDirection: "column", gap: 6, height: "100%" }
+                  : {
+                      flex: "1 1 0",
+                      minWidth: 0,
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 6,
+                      height: "100%",
+                    }
               }
             >
               {horizontal ? (
@@ -142,11 +152,11 @@ export function BarChart({
                         overflow: "hidden",
                       }
                     : {
-                        flex: 1,
+                        flex: "0 0 auto",
                         display: "flex",
                         alignItems: "flex-end",
                         gap: isStacked ? 0 : 3,
-                        height: height - 28,
+                        height: verticalPlotHeight,
                       }
                 }
               >
@@ -204,6 +214,9 @@ export function BarChart({
                     color: theme.text.secondary,
                     textAlign: "center",
                     overflowWrap: "anywhere",
+                    height: verticalLabelHeight,
+                    boxSizing: "border-box",
+                    overflow: "hidden",
                   }}
                 >
                   {category}
